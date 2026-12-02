@@ -976,9 +976,13 @@ start_service()
             sleep 1
             waited=`expr $waited + 1`
         done
-        pstatus ${i} quiet
-        if [ $? = 0 ]; then
-            start_failed ${i}
+        # A last look only for a daemon the loop never saw: one seen running is not looked up again, as a
+        # lookup can miss a daemon that is running.
+        if [ $waited -ge 10 ]; then
+            pstatus ${i} quiet
+            if [ $? = 0 ]; then
+                start_failed ${i}
+            fi
         fi
     done
 
@@ -1123,9 +1127,10 @@ stop_service()
             then
                 echo "Killing ${i}...";
             fi
-            # Only pids daemon_pids() vouches for: digits, one per line
-            pid=`daemon_pids ${i}`
-            kill $pid
+            # The pids pstatus() just found (daemon_pids() vouches for them: digits, one per line), not a
+            # second lookup: clusterd removes its pid file on SIGTERM, which it may already have got, as
+            # start_failed() lists the failed daemon twice. One that exits meanwhile is no error.
+            kill ${_ps_pids} 2>/dev/null
         else
             if [ $USE_JSON != true ]
             then
