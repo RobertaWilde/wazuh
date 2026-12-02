@@ -40,6 +40,8 @@ STATIC int sig_pipe_rd = -1;
 STATIC volatile int sig_pipe_wr = -1;
 STATIC volatile sig_atomic_t sig_received = 0;
 STATIC void (*volatile sig_shutdown_func)(void) = NULL;
+/* Seconds the shutdown work gets before the process exits without it; 0 is no limit */
+STATIC volatile unsigned int sig_shutdown_time_limit = 0;
 
 /* To avoid hp-ux requirement of strsignal */
 #ifdef __hpux
@@ -81,6 +83,23 @@ void HandleSIG(int sig)
     errno = saved_errno;
 }
 
+/* Ends the process once the shutdown work has used up its time limit, so that work stuck on something that never
+ * returns ends in a clean exit here and not in a SIGKILL from the service manager or wazuh-control */
+STATIC void *SIGShutdownWatchdog(__attribute__((unused)) void *arg)
+{
+    unsigned int limit = sig_shutdown_time_limit;
+    time_t deadline = w_get_monotonic_time() + limit;
+
+    while (w_get_monotonic_time() < deadline) {
+        sleep(1);
+    }
+
+    mwarn("The shutdown work did not finish within %u seconds. Exiting without waiting for it.", limit);
+    HandleExit();
+    _exit(1);
+    return NULL;
+}
+
 /* Runs the shutdown work outside signal context, then ends the process without running the atexit handlers */
 STATIC void SIGShutdown(void)
 {
@@ -90,6 +109,9 @@ STATIC void SIGShutdown(void)
     minfo(SIGNAL_RECV, sig, strsignal(sig));
 
     if (func) {
+        if (sig_shutdown_time_limit > 0 && !CreateThread(SIGShutdownWatchdog, NULL)) {
+            merror("Could not start the shutdown watchdog: the shutdown work has no time limit.");
+        }
         func();
     }
 
@@ -178,6 +200,11 @@ void StartSIGShutdownThread()
 void SetSIGShutdownFunc(void (*func)(void))
 {
     sig_shutdown_func = func;
+}
+
+void SetSIGShutdownTimeLimit(unsigned int seconds)
+{
+    sig_shutdown_time_limit = seconds;
 }
 
 bool SIGShutdownRequested(void)

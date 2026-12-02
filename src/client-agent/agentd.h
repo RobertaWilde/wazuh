@@ -154,6 +154,12 @@ bool connect_server(int initial_id, bool verbose);
 void send_agent_stopped_message();
 
 #ifndef WIN32
+/* The stop gets this long to tell the manager and wait until it has read the message */
+#define AGENT_STOP_DEADLINE_S 25
+/* If the stop is still running this long after the signal, waiting for the send mutex or in a send that doesn't
+ * return, the process exits without the message. wazuh-control kills the agent at 30 s. */
+#define AGENT_STOP_TIME_LIMIT_S 27
+
 /* Tells the manager the agent is stopping, on a termination signal. On TCP it then waits, for a limited time,
  * until the manager has read the message and closed the connection, and it returns with the send mutex held, so
  * nothing else is sent or reconnected before the process exits. On UDP it only sends the message. */
