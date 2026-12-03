@@ -124,7 +124,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip wheel setuptools
-          pip install -r framework/requirements-dev.txt pytest-rerunfailures==13.0 --no-build-isolation
+          pip install -r framework/requirements-dev.txt --no-build-isolation
 
       - name: Download Docker images
         uses: ./.github/actions/download_s3_artifact
@@ -184,7 +184,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip wheel setuptools
-          pip install -r framework/requirements-dev.txt pytest-rerunfailures==13.0 --no-build-isolation
+          pip install -r framework/requirements-dev.txt --no-build-isolation
 
       - name: Download Docker images
         uses: ./.github/actions/download_s3_artifact
@@ -209,7 +209,7 @@ jobs:
           name="${TEST_FILE%.tavern.yaml}"
           mkdir -p /tmp/results
           cd api/test/integration
-          pytest --nobuild -v --tb=short --reruns 3 --reruns-delay 5 ${EXTRA_ARGS} "${TEST_FILE}" \
+          pytest --nobuild -v --tb=short ${EXTRA_ARGS} "${TEST_FILE}" \
             --html="/tmp/results/${name}.html" --self-contained-html | tee "/tmp/results/${name}.txt"
 
       - name: Collect environment logs
