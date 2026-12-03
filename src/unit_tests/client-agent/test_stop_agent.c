@@ -136,14 +136,14 @@ static void test_wait_server_close_invalid_socket(void **state) {
     assert_int_equal(wait_server_close(-1, in_one_second()), -1);
 }
 
-/* stop_agent_and_notify_server */
+/* notify_server_of_agent_stop */
 
 /* UDP has no connection to wait on: the plain message, and the mutex is not taken */
 static void test_stop_udp_sends_plain_message(void **state) {
     agt->server[0].protocol = IPPROTO_UDP;
     expect_function_call(__wrap_send_agent_stopped_message);
 
-    stop_agent_and_notify_server();
+    notify_server_of_agent_stop();
 }
 
 /* The mutex is taken before the message, and the stop ends when the manager closes */
@@ -153,7 +153,7 @@ static void test_stop_manager_closes(void **state) {
     close_manager_end();
     expect_string(__wrap__mdebug1, formatted_msg, "The server closed the connection after the agent stop message.");
 
-    stop_agent_and_notify_server();
+    notify_server_of_agent_stop();
 }
 
 /* A manager that keeps the connection open gets the deadline warning */
@@ -165,7 +165,7 @@ static void test_stop_manager_keeps_connection(void **state) {
                   "The server did not close the connection within 1 seconds of the stop: "
                   "the agent stop message may not reach it.");
 
-    stop_agent_and_notify_server();
+    notify_server_of_agent_stop();
 }
 
 /* The send left no connection: nothing to wait for, nothing logged */
@@ -174,7 +174,7 @@ static void test_stop_send_leaves_no_connection(void **state) {
     expect_function_call(__wrap_send_mutex_lock);
     expect_function_call(__wrap_send_agent_stopped_message);
 
-    stop_agent_and_notify_server();
+    notify_server_of_agent_stop();
 }
 
 /* The wait ends in an error, not at the deadline: the warning says so */
@@ -190,7 +190,7 @@ static void test_stop_close_fails(void **state) {
     expect_string(__wrap__mwarn, formatted_msg,
                   "The connection to the server failed after the agent stop message: it may not reach the server.");
 
-    stop_agent_and_notify_server();
+    notify_server_of_agent_stop();
     close(not_a_socket);
 }
 

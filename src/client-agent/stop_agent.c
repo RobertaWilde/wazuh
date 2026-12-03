@@ -45,18 +45,23 @@ STATIC int drain_until_closed(int sock) {
     return (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) ? 0 : -1;
 }
 
-/* Sends FIN after the queued data and waits for the manager to close its end, which it does once it has read
- * everything sent before. The socket is made non-blocking, so the wait keeps its own bound.
- * Returns 1 once the manager closed, 0 when the deadline passed, and -1 on an error such as a reset. */
-STATIC int wait_server_close(int sock, time_t deadline) {
+/* Sends FIN after the queued data and makes the socket non-blocking, so the wait that follows keeps its own
+ * bound. Returns -1 when either fails. */
+static int half_close_nonblocking(int sock) {
     int flags = fcntl(sock, F_GETFL, 0);
-    struct pollfd pfd = { .fd = sock, .events = POLLIN };
-    int closed = 0;
 
     if (shutdown(sock, SHUT_WR) < 0 || flags < 0 || fcntl(sock, F_SETFL, flags | O_NONBLOCK) < 0) {
         mdebug1("Cannot half-close the connection to the server: %s (%d)", strerror(errno), errno);
         return -1;
     }
+    return 0;
+}
+
+/* Waits for the manager to close its end. Returns 1 once it closed, 0 when the deadline passed, and -1 on an
+ * error such as a reset. */
+static int wait_server_eof(int sock, time_t deadline) {
+    struct pollfd pfd = { .fd = sock, .events = POLLIN };
+    int closed = 0;
 
     /* Polls at least once, also when the deadline has already passed */
     do {
@@ -65,6 +70,12 @@ STATIC int wait_server_close(int sock, time_t deadline) {
         }
     } while (closed == 0 && w_get_monotonic_time() < deadline);
     return closed;
+}
+
+/* Half-closes the connection and waits for the manager to close its end, which it does once it has read from
+ * the socket everything sent before. Returns as wait_server_eof(), and -1 when the half-close fails. */
+STATIC int wait_server_close(int sock, time_t deadline) {
+    return half_close_nonblocking(sock) < 0 ? -1 : wait_server_eof(sock, deadline);
 }
 
 static void log_close_wait(int closed) {
@@ -82,7 +93,7 @@ static void log_close_wait(int closed) {
     }
 }
 
-void stop_agent_and_notify_server(void) {
+void notify_server_of_agent_stop(void) {
     time_t deadline = w_get_monotonic_time() + stop_deadline_s;
     int sock;
 
