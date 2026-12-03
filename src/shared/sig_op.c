@@ -63,8 +63,8 @@ void HandleExit() {
 
 /* Legacy exit() path unless StartSIGShutdownThread() ran; then it only wakes the thread, since exit() here
  * would run atexit handlers under threads still using their resources.
- * A second termination signal is ignored so the shutdown work can finish; a stuck shutdown is escalated to
- * SIGKILL by the service manager or wazuh-control. */
+ * A second termination signal is ignored so the shutdown work can finish; a stuck shutdown ends at the time
+ * limit when one is set, and otherwise is escalated to SIGKILL by the service manager or wazuh-control. */
 void HandleSIG(int sig)
 {
     int saved_errno = errno;

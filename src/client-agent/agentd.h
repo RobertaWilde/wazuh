@@ -157,7 +157,7 @@ void send_agent_stopped_message();
 /* The stop gets this long to tell the manager and wait until it has read the message */
 #define AGENT_STOP_DEADLINE_S 25
 /* If the stop is still running this long after the signal, waiting for the send mutex or in a send that doesn't
- * return, the process exits without the message. wazuh-control kills the agent at 30 s. */
+ * return, the process exits without the message. wazuh-control kills the agent about 29 s after it signals it. */
 #define AGENT_STOP_TIME_LIMIT_S 27
 
 /* Tells the manager the agent is stopping, on a termination signal. On TCP it then waits, for a limited time,
