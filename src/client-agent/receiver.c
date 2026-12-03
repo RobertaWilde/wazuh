@@ -166,6 +166,13 @@ int receive_msg()
                 // -1 means that the agent must reconnect
                 return -1;
             }
+
+#ifndef WIN32
+            if (SIGShutdownRequested()) {
+                /* The shutdown thread drains the same socket, so this read may hold only part of a message */
+                return 0;
+            }
+#endif
         } else {
             recv_b = recv(sock, buffer, OS_MAXSTR, MSG_DONTWAIT);
 

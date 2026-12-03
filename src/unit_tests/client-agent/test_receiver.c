@@ -604,6 +604,18 @@ static void test_receive_corrupt_payload_while_stopping(void** state)
     assert_int_equal(receive_msg(), -1);
 }
 
+/* While the agent stops, what this thread reads is dropped: the shutdown thread may have taken part of it. */
+static void test_receive_data_while_stopping(void** state)
+{
+    (void)state;
+    agent_stopping = true;
+    expect_value(__wrap_OS_RecvSecureTCPTimeout, sock, 0);
+    expect_value(__wrap_OS_RecvSecureTCPTimeout, size, OS_MAXSTR);
+    expect_value(__wrap_OS_RecvSecureTCPTimeout, timeout, 0);
+    will_return(__wrap_OS_RecvSecureTCPTimeout, 5);
+    assert_int_equal(receive_msg(), 0);
+}
+
 int main(void)
 {
     const struct CMUnitTest tests[] =
@@ -625,6 +637,7 @@ int main(void)
         cmocka_unit_test_setup_teardown(test_receive_poll_timeout_expires, setup, teardown),
         cmocka_unit_test_setup_teardown(test_receive_error_while_stopping, setup, teardown),
         cmocka_unit_test_setup_teardown(test_receive_corrupt_payload_while_stopping, setup, teardown),
+        cmocka_unit_test_setup_teardown(test_receive_data_while_stopping, setup, teardown),
     };
     return cmocka_run_group_tests(tests, NULL, NULL);
 }
