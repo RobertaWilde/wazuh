@@ -159,7 +159,7 @@ inline void appendScriptedUpdate(
 inline bool
 validateBulkResponse(const std::string& response, const char* tag, std::vector<std::string>* storedIds = nullptr)
 {
-    // An item without a string `_id` (an id-less bulkIndex()) names no document, so it is not recorded.
+    // An id-less bulkIndex() comes back with the `_id` the indexer generated, and is recorded under it.
     const auto recordStored = [storedIds](const nlohmann::json& result)
     {
         if (storedIds)

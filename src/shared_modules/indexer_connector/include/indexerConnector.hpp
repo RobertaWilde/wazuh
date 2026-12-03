@@ -433,7 +433,8 @@ public:
      * triggered at `max_bulk_size`. Every bulk this connector sends counts, the background flush
      * thread's included, until takeStoredIds(). An item counts as stored when a bulk that fails
      * would not fail for it: a 200/201, an accepted version conflict, or a delete of a document
-     * that is already absent. Documents staged without an id are not recorded.
+     * that is already absent. A document staged without an id is recorded under the id the indexer
+     * generated for it, which the caller cannot match to what it staged.
      *
      * Starts from an empty record. This method does not lock; call it under scopeLock().
      */

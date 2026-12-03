@@ -8684,12 +8684,14 @@ TEST(IndexerConnectorSyncBulkResponseTest, ValidateBulkResponseRecordsTheIdsOfTh
         {"delete":{"_id":"already-absent","status":404,"result":"not_found"}},
         {"delete":{"_id":"no-index","status":404,"error":{"type":"index_not_found_exception"}}},
         {"index":{"_id":"rejected","status":400,"error":{"type":"mapper_parsing_exception"}}},
-        {"index":{"status":201}}
+        {"index":{"_id":"generated-by-the-indexer","status":201}}
     ]})";
 
     std::vector<std::string> storedIds;
     EXPECT_FALSE(validateBulkResponse(answer, "test", &storedIds));
-    EXPECT_EQ(storedIds, (std::vector<std::string> {"created", "deleted", "same-version", "already-absent"}));
+    EXPECT_EQ(storedIds,
+              (std::vector<std::string> {
+                  "created", "deleted", "same-version", "already-absent", "generated-by-the-indexer"}));
     EXPECT_FALSE(validateBulkResponse(answer, "test"));
 
     // An answer with no errors names every item as done.
