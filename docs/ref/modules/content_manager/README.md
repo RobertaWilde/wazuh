@@ -121,4 +121,5 @@ indexer is reported once, by that client, under the host's own indexer tag. Line
 | `Content update for '<topic>' completed: <n> document(s), token '<token>'.` | An update finished and its new position was stored |
 | `Content update for '<topic>' deferred: <reason>. Retrying in <n>s.` | The update could not start yet and will be retried |
 | `Content update for '<topic>' failed: <error>. Retrying in <n>s.` | The update failed and will be retried |
+| `Content update for '<topic>' interrupted: <reason>.` | A stop of the manager ended the update; the next run resumes from the stored position |
 | `Content update for '<topic>' was rejected on commit (<reason>); the stored token was cleared and the next cycle will perform a full reload.` | The host refused the downloaded content |

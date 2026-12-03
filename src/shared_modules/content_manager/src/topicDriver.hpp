@@ -380,8 +380,14 @@ private:
                           static_cast<long long>(outcome.retryAfter.count()));
                 break;
 
+            case CycleStatus::SkippedStopRequested: // A stop is permanent: nothing retries it.
+                logInfo(WM_CONTENTUPDATER,
+                        "Content update for '%s' interrupted: %s.",
+                        m_topic.c_str(),
+                        outcome.detail.c_str());
+                break;
+
             case CycleStatus::FailedConfig: // Logged as an error by the cycle, naming the field.
-            case CycleStatus::SkippedStopRequested:
             case CycleStatus::SkippedAlreadyRunning:
                 logDebug2(WM_CONTENTUPDATER,
                           "Content update for '%s' did not run: %s",

@@ -127,7 +127,7 @@ public:
                 *m_port, m_config.pit.consumerStatusIndex, m_config.pit.consumerStatusId, m_config.consumerCacheTtl);
             if (preflight.status == ConsumerGate::Status::Unreachable)
             {
-                return make(CycleStatus::FailedTransport, "indexer unreachable: " + preflight.error);
+                return failedTransport("indexer unreachable: " + preflight.error);
             }
             if (preflight.status != ConsumerGate::Status::Ready)
             {
@@ -140,11 +140,11 @@ public:
         }
         catch (const std::exception& e)
         {
-            return make(CycleStatus::FailedTransport, e.what());
+            return failedTransport(e.what());
         }
         catch (...)
         {
-            return make(CycleStatus::FailedTransport, "unknown error");
+            return failedTransport("unknown error");
         }
     }
 
@@ -388,6 +388,17 @@ private:
             default: break;
         }
         return outcome;
+    }
+
+    /// A transport failure, unless a stop is pending: a host closes its client after stopping its
+    /// registrations, so a call the stop finds in flight fails because of it (as in pitPaginator.hpp).
+    content_manager::CycleOutcome failedTransport(std::string detail)
+    {
+        if (m_stop.load())
+        {
+            return make(content_manager::CycleStatus::SkippedStopRequested, "stop requested: " + detail);
+        }
+        return make(content_manager::CycleStatus::FailedTransport, std::move(detail));
     }
 
     static content_manager::SessionKind toKind(FetchPlan::Mode mode) noexcept

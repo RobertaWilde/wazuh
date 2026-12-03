@@ -109,7 +109,7 @@ public:
      *
      * @param port Indexer access. Must outlive the paginator.
      * @param session The open PIT. Must outlive the paginator.
-     * @param stop Cooperative stop flag, checked between pages.
+     * @param stop Cooperative stop flag, checked between pages and when a search fails.
      */
     PitPaginator(content_manager::IContentIndexer& port, PitSession& session, const std::atomic<bool>& stop)
         : m_port {port}
@@ -368,6 +368,14 @@ private:
         {
             outcome.error = "unknown error during fetch";
             m_abandon.store(true, std::memory_order_release);
+        }
+
+        // A host stops its registrations and then closes its client, so the search a stop finds in
+        // flight fails: that failure is the stop, not a transport error.
+        if (!outcome.error.empty() && !outcome.sinkRejected && m_stop.load())
+        {
+            outcome.error.clear();
+            outcome.interrupted = true;
         }
 
         if (sliceId.has_value())

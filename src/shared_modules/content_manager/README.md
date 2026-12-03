@@ -187,7 +187,9 @@ returns.
 
 `requestStop()` is permanent: every later cycle returns `SkippedStopRequested`. Hosts that tear down
 in two steps (stop everything, then destroy) use it; destroying a registration stops it anyway and
-waits for an in-flight cycle.
+waits for an in-flight cycle. An in-flight cycle ends as `SkippedStopRequested` too, also when the call
+it is waiting on fails once the stop is requested (the host closing its `Client`), and the driver logs
+it at INFO as `interrupted`, with no retry.
 
 ### Configuration
 
@@ -273,8 +275,9 @@ C++17 public-header guard compiles with the include directories a foreign host g
 it or implements the interface. The adapter keeps the `Client` alive for as long as any registration
 holds it, and so keeps the host's consumer name reserved. The host owes it two things:
 
-- **Call `requestClose()` on its `Client` before it stops its content registrations.** A call in flight then
-  returns at once instead of at its deadline.
+- **Call `requestStop()` on its content registrations, then `requestClose()` on its `Client`, before it
+  destroys them.** A call in flight then returns at once instead of at its deadline, and the cycle reports it
+  as interrupted rather than as a transport failure.
 - **Drop every registration before creating a new `Client` with the same consumer name.** The adapters
   and sessions hold the old `Client`, which holds the name; until they are released the new `Client` is
   rejected.

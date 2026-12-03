@@ -422,6 +422,51 @@ TEST(ContentCycleTest, AnUnreachableIndexerIsATransportFailure)
     EXPECT_EQ(outcome.retryAfter, std::chrono::seconds {30});
 }
 
+TEST(ContentCycleTest, AFetchErrorIsAnInterruptionOnlyWhenAStopIsPending)
+{
+    for (const bool stopping : {true, false})
+    {
+        Harness harness;
+        harness.preflight("ready");
+        harness.port->state()->onSearch = readyThen(
+            [&harness, stopping](const auto&, std::size_t) -> nlohmann::json
+            {
+                // A host stops its registrations, then closes the client under the search in flight.
+                harness.stop = stopping;
+                throw std::runtime_error("PIT search failed: client_closed: the client was closed");
+            });
+
+        const auto outcome = harness.build()->run({});
+
+        const auto expected =
+            stopping ? content_manager::AbortReason::StopRequested : content_manager::AbortReason::FetchError;
+        EXPECT_EQ(outcome.status, stopping ? CycleStatus::SkippedStopRequested : CycleStatus::FailedTransport);
+        EXPECT_EQ(outcome.retryAfter, std::chrono::seconds {stopping ? 0 : 30});
+        EXPECT_EQ(harness.sink->aborts, (std::vector<content_manager::AbortReason> {expected}));
+    }
+}
+
+TEST(ContentCycleTest, AFailureAroundTheFetchWhileStoppingIsAnInterruption)
+{
+    Harness preflight;
+    preflight.port->state()->onSearchIndex = [&preflight](std::string_view, const nlohmann::json&) -> nlohmann::json
+    {
+        preflight.stop = true;
+        throw std::runtime_error("client_closed: the client was closed");
+    };
+    EXPECT_EQ(preflight.build()->run({}).status, CycleStatus::SkippedStopRequested);
+
+    // The in-PIT consumer check throws out of the session, into run()'s own catch.
+    Harness inPit;
+    inPit.preflight("ready");
+    inPit.port->state()->onSearch = [&inPit](const auto&, std::size_t) -> nlohmann::json
+    {
+        inPit.stop = true;
+        throw std::runtime_error("client_closed: the client was closed");
+    };
+    EXPECT_EQ(inPit.build()->run({}).status, CycleStatus::SkippedStopRequested);
+}
+
 TEST(ContentCycleTest, SlicesAreUsedOnFullLoadsOnly)
 {
     Harness harness;
