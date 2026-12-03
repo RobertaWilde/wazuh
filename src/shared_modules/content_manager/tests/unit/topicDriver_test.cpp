@@ -448,6 +448,25 @@ TEST_F(TopicDriverTest, AnUpdateAStopInterruptsIsLoggedAsInterruptedNotAsAFailur
                             }));
 }
 
+TEST_F(TopicDriverTest, ACycleAStopSkipsIsNotLoggedAsInterrupted)
+{
+    TopicDriver driver {TOPIC, specWith(std::nullopt), m_sink, healthyPort(), m_tokens};
+    driver.requestStop();
+
+    LogCapture logs;
+    EXPECT_EQ(driver.runOnce({}).status, CycleStatus::SkippedStopRequested);
+
+    const std::pair<int, std::string> didNotRun {
+        Log::LOGLEVEL_DEBUG_VERBOSE,
+        "Content update for 'driver.topic' did not run: stop requested before the cycle started"};
+    const auto lines = logs.lines();
+    EXPECT_NE(std::find(lines.begin(), lines.end(), didNotRun), lines.end());
+    for (const auto& [level, text] : lines)
+    {
+        EXPECT_EQ(text.find("interrupted"), std::string::npos) << text;
+    }
+}
+
 TEST_F(TopicDriverTest, AHostDrivenTopicRefusesRequestsInline)
 {
     TopicDriver driver {TOPIC, specWith(std::nullopt), m_sink, healthyPort(), m_tokens};

@@ -354,6 +354,31 @@ TEST(ContentCycleTest, RejectedRetrySameKeepsTheToken)
     EXPECT_EQ(harness.tokens->token, "7");
 }
 
+TEST(ContentCycleTest, ACommitRefusedOnceAStopIsPendingIsAnInterruption)
+{
+    for (const bool stopping : {true, false})
+    {
+        Harness harness;
+        harness.preflight("ready");
+        harness.sink->commitStatus = content_manager::CommitStatus::RejectedRetrySame;
+        // The stop lands while the sink holds the last, short page: the fetch ends without seeing it.
+        harness.sink->onPage = [&harness, stopping](const auto&, std::size_t)
+        {
+            harness.stop = stopping;
+            return content_manager::PageAck {content_manager::PageStatus::Accepted, {}};
+        };
+        harness.port->state()->onSearch = readyThen(
+            [](const auto&, std::size_t) -> nlohmann::json
+            { return FakeIndexerQueryPort::hitsOf(nlohmann::json::array({FakeIndexerQueryPort::hit("CVE-1", 1)})); });
+
+        const auto outcome = harness.build()->run({});
+
+        EXPECT_EQ(harness.sink->commits.size(), 1U);
+        EXPECT_EQ(outcome.status, stopping ? CycleStatus::SkippedStopRequested : CycleStatus::FailedSink);
+        EXPECT_EQ(outcome.retryAfter, std::chrono::seconds {stopping ? 0 : 30});
+    }
+}
+
 TEST(ContentCycleTest, FailedTokenPersistenceAfterCommitIsReportedNotAborted)
 {
     Harness harness;

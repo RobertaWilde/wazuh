@@ -188,8 +188,9 @@ returns.
 `requestStop()` is permanent: every later cycle returns `SkippedStopRequested`. Hosts that tear down
 in two steps (stop everything, then destroy) use it; destroying a registration stops it anyway and
 waits for an in-flight cycle. An in-flight cycle ends as `SkippedStopRequested` too, also when the call
-it is waiting on fails once the stop is requested (the host closing its `Client`), and the driver logs
-it at INFO as `interrupted`, with no retry.
+it is waiting on fails once the stop is requested (the host closing its `Client`) or the sink refuses to
+commit (a sink that drops its staging on shutdown), and the driver logs it at INFO as `interrupted`, with
+no retry. A `RejectedRetryFull` is still a failure: the stored content is wrong, so it clears the token.
 
 ### Configuration
 

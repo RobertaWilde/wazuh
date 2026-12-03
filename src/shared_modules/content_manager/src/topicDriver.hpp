@@ -153,9 +153,11 @@ public:
             m_running = true;
         }
 
+        // A stop already requested means the cycle skips everything: not an interrupted update.
+        const auto stoppedBeforeRun = m_stop.load();
         auto outcome = m_cycle->run(request);
         applyTransportBackoff(outcome);
-        report(outcome);
+        report(outcome, stoppedBeforeRun);
         try
         {
             m_sink->cycleFinished(outcome);
@@ -336,7 +338,7 @@ private:
         outcome.retryAfter = std::min(std::chrono::seconds {BASE_TRANSPORT_BACKOFF.count() << shift}, ceiling);
     }
 
-    void report(const content_manager::CycleOutcome& outcome) const
+    void report(const content_manager::CycleOutcome& outcome, bool stoppedBeforeRun) const
     {
         using content_manager::CycleStatus;
 
@@ -381,11 +383,15 @@ private:
                 break;
 
             case CycleStatus::SkippedStopRequested: // A stop is permanent: nothing retries it.
-                logInfo(WM_CONTENTUPDATER,
-                        "Content update for '%s' interrupted: %s.",
-                        m_topic.c_str(),
-                        outcome.detail.c_str());
-                break;
+                if (!stoppedBeforeRun)
+                {
+                    logInfo(WM_CONTENTUPDATER,
+                            "Content update for '%s' interrupted: %s.",
+                            m_topic.c_str(),
+                            outcome.detail.c_str());
+                    break;
+                }
+                [[fallthrough]];
 
             case CycleStatus::FailedConfig: // Logged as an error by the cycle, naming the field.
             case CycleStatus::SkippedAlreadyRunning:

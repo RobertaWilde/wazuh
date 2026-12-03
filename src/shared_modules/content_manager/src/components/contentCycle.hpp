@@ -127,7 +127,7 @@ public:
                 *m_port, m_config.pit.consumerStatusIndex, m_config.pit.consumerStatusId, m_config.consumerCacheTtl);
             if (preflight.status == ConsumerGate::Status::Unreachable)
             {
-                return failedTransport("indexer unreachable: " + preflight.error);
+                return failed(CycleStatus::FailedTransport, "indexer unreachable: " + preflight.error);
             }
             if (preflight.status != ConsumerGate::Status::Ready)
             {
@@ -140,11 +140,11 @@ public:
         }
         catch (const std::exception& e)
         {
-            return failedTransport(e.what());
+            return failed(CycleStatus::FailedTransport, e.what());
         }
         catch (...)
         {
-            return failedTransport("unknown error");
+            return failed(CycleStatus::FailedTransport, "unknown error");
         }
     }
 
@@ -322,8 +322,8 @@ private:
 
         if (result.status != CommitStatus::Committed)
         {
-            return make(CycleStatus::FailedSink,
-                        result.detail.empty() ? std::string {"sink could not promote the content"} : result.detail);
+            return failed(CycleStatus::FailedSink,
+                          result.detail.empty() ? std::string {"sink could not promote the content"} : result.detail);
         }
 
         if (!commitInfo.finalToken.empty() && m_tokenStore &&
@@ -390,15 +390,16 @@ private:
         return outcome;
     }
 
-    /// A transport failure, unless a stop is pending: a host closes its client after stopping its
-    /// registrations, so a call the stop finds in flight fails because of it (as in pitPaginator.hpp).
-    content_manager::CycleOutcome failedTransport(std::string detail)
+    /// A failure of @p status, unless a stop is pending: a host closes its client and its sink refuses
+    /// to promote after stopping its registrations, so what the stop finds in flight fails because of
+    /// it (as in pitPaginator.hpp).
+    content_manager::CycleOutcome failed(content_manager::CycleStatus status, std::string detail)
     {
         if (m_stop.load())
         {
             return make(content_manager::CycleStatus::SkippedStopRequested, "stop requested: " + detail);
         }
-        return make(content_manager::CycleStatus::FailedTransport, std::move(detail));
+        return make(status, std::move(detail));
     }
 
     static content_manager::SessionKind toKind(FetchPlan::Mode mode) noexcept
