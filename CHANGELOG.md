@@ -37,6 +37,7 @@ All notable changes to this project will be documented in this file.
 - Fixed Windows FIM following junctions, symbolic links and volume mount points found below a monitored directory. ([#42022](https://github.com/wazuh/wazuh/pull/42022))
 - Hardened the permissions of the Windows agent data and log directories. ([#42045](https://github.com/wazuh/wazuh/pull/42045))
 - Fixed the Windows agent reporting signed system DLLs as unsigned when the Windows catalog service could not be reached, such as while the host shuts down. The agent now logs that the signature could not be verified, at debug level if the agent or the host is stopping. ([#42021](https://github.com/wazuh/wazuh/pull/42021))
+- Fixed UNIX agents losing their `Agent stopped` message, and being refused with `Agent key already in use` on the next start, when stopped with events queued on a slow TCP link. The agent now waits up to 25 seconds for the manager to read the message before it exits. ([#42143](https://github.com/wazuh/wazuh/pull/42143))
 
 ### Ruleset
 
