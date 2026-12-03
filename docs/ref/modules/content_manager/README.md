@@ -102,9 +102,11 @@ The Content Manager logs to `/var/wazuh-manager/logs/wazuh-manager.log` under th
 
 | Message | Meaning |
 |---|---|
-| `IndexerDownloader: Consumer '<id>' in index '<index>' is ready. Starting feed download.` | The readiness gate passed |
+| `IndexerDownloader: Consumer '<id>' in index '<index>' is ready. Starting feed download.` | The readiness gate passed (when no failure warning was logged during the wait) |
+| `IndexerDownloader: Consumer '<id>' in '<index>' recovered from a failed status. Starting feed download.` | The readiness gate passed after the wait had logged the failed-status warning; it replaces the `is ready` line and closes that warning |
 | `IndexerDownloader: Consumer '<id>' not found in '<index>'. Waiting 60s before retrying.` | The CTI consumer has not registered its status document yet (normal on a fresh indexer) |
 | `IndexerDownloader: Consumer '<id>' is still running in '<index>'. Waiting 60s before retrying.` | The CTI consumer is still indexing the feed |
+| `IndexerDownloader: Consumer '<id>' in '<index>' reports a failed status. Waiting 60s before retrying.` | The CTI consumer reports `failed` (a warning once per failure episode, on the third failed poll of the episode; earlier and later polls of the episode log at debug level; any other status ends the episode) |
 | `IndexerDownloader: Global-map documents not yet indexed in '<index>' (<n>/3 found). Waiting 30s before retrying.` | An initial load is waiting for the global maps |
 | `IndexerDownloader: Global-map documents present in '<index>'. Starting initial load.` | The global maps are indexed; the initial load proceeds |
 | `IndexerDownloader: Starting initial full load (slices=<n>)` | A full download started |
