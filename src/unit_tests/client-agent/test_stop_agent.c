@@ -138,9 +138,10 @@ static void test_wait_server_close_invalid_socket(void **state) {
 
 /* notify_server_of_agent_stop */
 
-/* UDP has no connection to wait on: the plain message, and the mutex is not taken */
+/* UDP has no connection to wait on: only the message, with nothing logged and no wait */
 static void test_stop_udp_sends_plain_message(void **state) {
     agt->server[0].protocol = IPPROTO_UDP;
+    expect_function_call(__wrap_send_mutex_lock);
     expect_function_call(__wrap_send_agent_stopped_message);
 
     notify_server_of_agent_stop();

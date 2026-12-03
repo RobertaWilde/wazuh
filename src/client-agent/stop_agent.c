@@ -97,15 +97,15 @@ void notify_server_of_agent_stop(void) {
     time_t deadline = w_get_monotonic_time() + stop_deadline_s;
     int sock;
 
-    if (agt->server[agt->rip_id].protocol == IPPROTO_UDP) {
-        send_agent_stopped_message();
-        return;
-    }
-
     /* Kept until the process exits: no thread sends after the stop message, and the main thread can't reconnect
-     * when the manager closes the connection, since connect_server() takes the same mutex. */
+     * when the manager closes the connection, since connect_server() takes the same mutex. The server in use
+     * only changes under it too, so the protocol read below is the one the message went out on. */
     send_mutex_lock();
     send_agent_stopped_message();
+
+    if (agt->server[agt->rip_id].protocol == IPPROTO_UDP) {
+        return;
+    }
 
     /* A send that found or left the connection dead has closed it: there is nothing to wait for */
     if (sock = atomic_int_get(&agt->sock), sock >= 0) {

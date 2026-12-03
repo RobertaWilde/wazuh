@@ -161,8 +161,8 @@ void send_agent_stopped_message();
 #define AGENT_STOP_TIME_LIMIT_S 27
 
 /* Tells the manager the agent is stopping, on a termination signal. On TCP it then waits, for a limited time,
- * until the manager has read the message and closed the connection, and it returns with the send mutex held, so
- * nothing else is sent or reconnected before the process exits. On UDP it only sends the message. */
+ * until the manager has read the message and closed the connection. On UDP it doesn't wait. It returns with the
+ * send mutex held, so nothing else is sent or reconnected before the process exits. */
 void notify_server_of_agent_stop(void);
 
 /* After a termination signal, blocks the calling thread until the shutdown thread ends the process, so it
