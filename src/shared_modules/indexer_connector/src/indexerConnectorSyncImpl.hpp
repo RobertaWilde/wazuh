@@ -147,6 +147,7 @@ inline void appendScriptedUpdate(
 /**
  * @brief Validates bulk API response at document level
  * @param response The bulk API response JSON string
+ * @param storedIds When not null, receives the `_id` of every item counted as done, also when other items failed.
  * @return true if all operations succeeded (or had acceptable version conflicts), false otherwise
  * @throws std::exception if response parsing fails
  *
@@ -155,8 +156,21 @@ inline void appendScriptedUpdate(
  * and `create` items; a version conflict on an `update` item is a failure, since its write was refused.
  * Memory-safe: uses nlohmann::json which handles large documents efficiently.
  */
-inline bool validateBulkResponse(const std::string& response, const char* tag)
+inline bool
+validateBulkResponse(const std::string& response, const char* tag, std::vector<std::string>* storedIds = nullptr)
 {
+    // An item without a string `_id` (an id-less bulkIndex()) names no document, so it is not recorded.
+    const auto recordStored = [storedIds](const nlohmann::json& result)
+    {
+        if (storedIds)
+        {
+            if (const auto idIt = result.find("_id"); idIt != result.end() && idIt->is_string())
+            {
+                storedIds->push_back(idIt->get<std::string>());
+            }
+        }
+    };
+
     try
     {
         // Parse response - nlohmann::json handles large documents efficiently
@@ -173,6 +187,17 @@ inline bool validateBulkResponse(const std::string& response, const char* tag)
         // If no errors reported, success
         if (!responseJson["errors"].get<bool>())
         {
+            // Every item is done: the items are walked only for a caller that records their ids.
+            if (storedIds && responseJson.contains("items") && responseJson["items"].is_array())
+            {
+                for (const auto& item : responseJson["items"])
+                {
+                    if (item.is_object() && !item.empty())
+                    {
+                        recordStored(item.begin().value());
+                    }
+                }
+            }
             logDebug2(tag, "Bulk operation completed with no errors");
             return true;
         }
@@ -219,6 +244,7 @@ inline bool validateBulkResponse(const std::string& response, const char* tag)
             if (status == HTTP_OK || status == HTTP_CREATED)
             {
                 successCount++;
+                recordStored(result);
                 continue;
             }
 
@@ -255,6 +281,7 @@ inline bool validateBulkResponse(const std::string& response, const char* tag)
                         {
                             isAcceptableConflict = true;
                             versionConflictAcceptedCount++;
+                            recordStored(result);
                             logDebug2(tag,
                                       "Document version conflict (same version already indexed) for %s operation - "
                                       "treating as success",
@@ -282,6 +309,7 @@ inline bool validateBulkResponse(const std::string& response, const char* tag)
                 result["result"].get_ref<const std::string&>() == "not_found")
             {
                 alreadyAbsentDeleteCount++;
+                recordStored(result);
                 const auto docIdIt = result.find("_id");
                 logDebug2(tag,
                           "Delete of document '%s' answered 404 not_found: already absent, treating as success",
@@ -371,6 +399,9 @@ class IndexerConnectorSyncImpl final
     std::string m_bulkData;
     std::map<std::string, nlohmann::json, std::less<>> m_deleteByQuery;
     std::vector<std::function<void()>> m_notify;
+    /// Ids of the documents a bulk confirmed while a caller collects them (collectStoredIds() until
+    /// takeStoredIds()); nullopt otherwise, so no other caller pays for it. Guarded by m_mutex.
+    std::optional<std::vector<std::string>> m_storedIds;
     std::chrono::steady_clock::time_point m_lastBulkTime;
     std::condition_variable m_cv;
     std::mutex m_mutex;
@@ -746,7 +777,7 @@ class IndexerConnectorSyncImpl final
             LOGFN_DEBUG2(m_logFn, "Response: %s", printableForLog(response).c_str());
 
             // Validate bulk response at document level
-            if (!validateBulkResponse(response, m_logFn.c_str()))
+            if (!validateBulkResponse(response, m_logFn.c_str(), m_storedIds ? &*m_storedIds : nullptr))
             {
                 indexingFailures = true;
                 return;
@@ -969,8 +1000,9 @@ class IndexerConnectorSyncImpl final
         {
             LOGFN_DEBUG2(m_logFn, "Chunk processed successfully: %s", printableForLog(response).c_str());
 
-            // Validate bulk response at document level
-            if (!validateBulkResponse(response, m_logFn.c_str()))
+            // Validate bulk response at document level. A chunk records its ids as it validates, so a
+            // later chunk that fails cannot hide the ones already stored.
+            if (!validateBulkResponse(response, m_logFn.c_str(), m_storedIds ? &*m_storedIds : nullptr))
             {
                 indexingFailures = true;
             }
@@ -2214,6 +2246,19 @@ public:
     void registerNotify(std::function<void()> callback)
     {
         m_notify.push_back(std::move(callback));
+    }
+
+    void collectStoredIds()
+    {
+        m_storedIds.emplace();
+    }
+
+    std::vector<std::string> takeStoredIds()
+    {
+        std::lock_guard lock(m_mutex);
+        auto storedIds = std::move(m_storedIds).value_or(std::vector<std::string> {});
+        m_storedIds.reset();
+        return storedIds;
     }
 
     void refresh(std::string_view indexPattern)

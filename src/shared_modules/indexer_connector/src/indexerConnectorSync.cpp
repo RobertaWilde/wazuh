@@ -121,6 +121,16 @@ public:
         m_impl.registerNotify(std::move(callback));
     }
 
+    void collectStoredIds()
+    {
+        m_impl.collectStoredIds();
+    }
+
+    std::vector<std::string> takeStoredIds()
+    {
+        return m_impl.takeStoredIds();
+    }
+
     void refresh(std::string_view indexPattern)
     {
         m_impl.refresh(indexPattern);
@@ -240,6 +250,16 @@ void IndexerConnectorSync::invokePendingCallbacks()
 void IndexerConnectorSync::registerNotify(std::function<void()> callback)
 {
     m_impl->registerNotify(std::move(callback));
+}
+
+void IndexerConnectorSync::collectStoredIds()
+{
+    m_impl->collectStoredIds();
+}
+
+std::vector<std::string> IndexerConnectorSync::takeStoredIds()
+{
+    return m_impl->takeStoredIds();
 }
 
 void IndexerConnectorSync::refresh(std::string_view indexPattern)

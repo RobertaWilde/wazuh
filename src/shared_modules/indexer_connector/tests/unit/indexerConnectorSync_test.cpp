@@ -8672,3 +8672,233 @@ TEST_F(IndexerConnectorSyncTest, SearchAnswerIsNotWrittenRawToTheLog)
     EXPECT_FALSE(logs.contains("document-content-marker")) << "content past the quoted length reached the log";
     EXPECT_FALSE(logs.contains("},\n\"hits\"")) << "a raw newline of the answer was written to the log";
 }
+
+// Only the items a failed bulk would not fail for are recorded, and only for a caller that asks.
+TEST(IndexerConnectorSyncBulkResponseTest, ValidateBulkResponseRecordsTheIdsOfTheItemsItCountsAsDone)
+{
+    const std::string answer = R"({"errors":true,"items":[
+        {"index":{"_id":"created","status":201}},
+        {"delete":{"_id":"deleted","status":200}},
+        {"index":{"_id":"same-version","status":409,"error":{"type":"version_conflict_engine_exception"}}},
+        {"update":{"_id":"update-conflict","status":409,"error":{"type":"version_conflict_engine_exception"}}},
+        {"delete":{"_id":"already-absent","status":404,"result":"not_found"}},
+        {"delete":{"_id":"no-index","status":404,"error":{"type":"index_not_found_exception"}}},
+        {"index":{"_id":"rejected","status":400,"error":{"type":"mapper_parsing_exception"}}},
+        {"index":{"status":201}}
+    ]})";
+
+    std::vector<std::string> storedIds;
+    EXPECT_FALSE(validateBulkResponse(answer, "test", &storedIds));
+    EXPECT_EQ(storedIds, (std::vector<std::string> {"created", "deleted", "same-version", "already-absent"}));
+    EXPECT_FALSE(validateBulkResponse(answer, "test"));
+
+    // An answer with no errors names every item as done.
+    const std::string clean = R"({"errors":false,"items":[{"index":{"_id":"a","status":201}},)"
+                              R"({"delete":{"_id":"b","status":200}}]})";
+    storedIds.clear();
+    EXPECT_TRUE(validateBulkResponse(clean, "test", &storedIds));
+    EXPECT_EQ(storedIds, (std::vector<std::string> {"a", "b"}));
+}
+
+namespace
+{
+    /// A `_bulk` answer for `body`: every action is stored except those whose id is in `rejected`.
+    std::string bulkAnswerRejecting(const std::string& body, const std::set<std::string>& rejected)
+    {
+        nlohmann::json answer {{"took", 3}, {"errors", false}, {"items", nlohmann::json::array()}};
+        std::istringstream stream {body};
+        std::string line;
+        while (std::getline(stream, line))
+        {
+            const auto action = nlohmann::json::parse(line);
+            const auto& operation = action.begin().key();
+            const auto id = action.begin().value().at("_id").get<std::string>();
+            nlohmann::json item {{"_index", "wazuh-states-vulnerabilities"}, {"_id", id}};
+            if (rejected.contains(id))
+            {
+                answer["errors"] = true;
+                item["status"] = 400;
+                item["error"] = {{"type", "mapper_parsing_exception"}, {"reason", "failed to parse"}};
+            }
+            else
+            {
+                item["status"] = operation == "delete" ? 200 : 201;
+                item["result"] = operation == "delete" ? "deleted" : "created";
+            }
+            answer["items"].push_back({{operation, item}});
+            if (operation != "delete")
+            {
+                std::getline(stream, line); // the document line
+            }
+        }
+        return answer.dump();
+    }
+
+    std::set<std::string> asSet(const std::vector<std::string>& ids)
+    {
+        return {ids.begin(), ids.end()};
+    }
+} // namespace
+
+TEST_F(IndexerConnectorSyncTest, CollectStoredIdsRecordsTheStoredItemsOfAPartlyRejectedFlush)
+{
+    auto mockSelector = std::make_unique<NiceMock<MockServerSelector>>();
+    EXPECT_CALL(*mockSelector, getNext()).WillRepeatedly(Return("mockserver:9200"));
+    EXPECT_CALL(mockHttpRequest, post(_, _, _))
+        .WillOnce(Invoke(
+            [](auto requestParams, auto postParams, auto)
+            { respondBulkSuccess(postParams, bulkAnswerRejecting(extractBulkBody(requestParams), {"CVE-3"})); }));
+
+    IndexerConnectorSyncImplNoFlushInterval connector(config, nullptr, &mockHttpRequest, std::move(mockSelector));
+    {
+        auto lock = connector.scopeLock();
+        connector.collectStoredIds();
+        connector.bulkIndex("CVE-1", "wazuh-states-vulnerabilities", R"({"v":"1"})");
+        connector.bulkDelete("CVE-2", "wazuh-states-vulnerabilities");
+        connector.bulkIndex("CVE-3", "wazuh-states-vulnerabilities", R"({"v":"3"})");
+        connector.bulkIndex("CVE-4", "wazuh-states-vulnerabilities", R"({"v":"4"})");
+    }
+
+    const auto e = captureException([&connector]() { connector.flush(); });
+    EXPECT_EQ(std::string(e.what()), "Bulk operation had indexing failures");
+    EXPECT_EQ(e.category(), IndexerConnectorException::Category::DocumentRejected);
+    EXPECT_EQ(asSet(connector.takeStoredIds()), (std::set<std::string> {"CVE-1", "CVE-2", "CVE-4"}));
+}
+
+// The first chunk of a 413 split answers `errors:false` and is stored before the second one fails.
+TEST_F(IndexerConnectorSyncTest, CollectStoredIdsKeepsTheChunksStoredBeforeARejectedChunk)
+{
+    auto mockSelector = std::make_unique<NiceMock<MockServerSelector>>();
+    EXPECT_CALL(*mockSelector, getNext()).WillRepeatedly(Return("mockserver:9200"));
+    std::atomic<int> postCount {0};
+    EXPECT_CALL(mockHttpRequest, post(_, _, _))
+        .WillRepeatedly(Invoke(
+            [&postCount](auto requestParams, auto postParams, auto)
+            {
+                if (++postCount == 1)
+                {
+                    respondBulkError(postParams, "Payload Too Large", 413);
+                    return;
+                }
+                respondBulkSuccess(postParams, bulkAnswerRejecting(extractBulkBody(requestParams), {"CVE-b1"}));
+            }));
+
+    IndexerConnectorSyncImplNoFlushInterval connector(config, nullptr, &mockHttpRequest, std::move(mockSelector));
+    {
+        auto lock = connector.scopeLock();
+        connector.collectStoredIds();
+        connector.bulkIndex("CVE-a1", "wazuh-states-vulnerabilities", R"({"v":"a1"})");
+        connector.bulkIndex("CVE-a2", "wazuh-states-vulnerabilities", R"({"v":"a2"})");
+        connector.bulkIndex("CVE-b1", "wazuh-states-vulnerabilities", R"({"v":"b1"})");
+        connector.bulkIndex("CVE-b2", "wazuh-states-vulnerabilities", R"({"v":"b2"})");
+    }
+
+    const auto e = captureException([&connector]() { connector.flush(); });
+    EXPECT_EQ(postCount.load(), 3);
+    EXPECT_EQ(std::string(e.what()), "Bulk chunk operation had indexing failures");
+    EXPECT_EQ(e.category(), IndexerConnectorException::Category::DocumentRejected);
+    EXPECT_EQ(asSet(connector.takeStoredIds()), (std::set<std::string> {"CVE-a1", "CVE-a2", "CVE-b2"}));
+}
+
+// A flush that staging triggers at the bulk size stores its part before the caller's own flush fails.
+TEST_F(IndexerConnectorSyncTest, CollectStoredIdsKeepsASizeTriggeredFlushWhenTheFinalFlushIsRejected)
+{
+    config["max_bulk_size"] = 1;
+    auto mockSelector = std::make_unique<NiceMock<MockServerSelector>>();
+    EXPECT_CALL(*mockSelector, getNext()).WillRepeatedly(Return("mockserver:9200"));
+    EXPECT_CALL(mockHttpRequest, post(_, _, _))
+        .Times(2)
+        .WillRepeatedly(Invoke(
+            [](auto requestParams, auto postParams, auto)
+            { respondBulkSuccess(postParams, bulkAnswerRejecting(extractBulkBody(requestParams), {"CVE-s2"})); }));
+
+    IndexerConnectorSyncImplNoFlushInterval connector(config, nullptr, &mockHttpRequest, std::move(mockSelector));
+    {
+        auto lock = connector.scopeLock();
+        connector.collectStoredIds();
+        connector.bulkIndex("CVE-s1", "wazuh-states-vulnerabilities", R"({"v":"s1"})");
+        // Sends s1 on its own.
+        connector.bulkIndex("CVE-s2", "wazuh-states-vulnerabilities", R"({"v":"s2"})");
+    }
+
+    const auto e = captureException([&connector]() { connector.flush(); });
+    EXPECT_EQ(std::string(e.what()), "Bulk operation had indexing failures");
+    EXPECT_EQ(asSet(connector.takeStoredIds()), (std::set<std::string> {"CVE-s1"}));
+}
+
+// The size-triggered flush that fails throws from bulkIndex(), inside the caller's staging.
+TEST_F(IndexerConnectorSyncTest, CollectStoredIdsKeepsAnEarlierSizeTriggeredFlushWhenBulkIndexThrows)
+{
+    config["max_bulk_size"] = 1;
+    auto mockSelector = std::make_unique<NiceMock<MockServerSelector>>();
+    EXPECT_CALL(*mockSelector, getNext()).WillRepeatedly(Return("mockserver:9200"));
+    EXPECT_CALL(mockHttpRequest, post(_, _, _))
+        .Times(2)
+        .WillRepeatedly(Invoke(
+            [](auto requestParams, auto postParams, auto)
+            { respondBulkSuccess(postParams, bulkAnswerRejecting(extractBulkBody(requestParams), {"CVE-s2"})); }));
+
+    IndexerConnectorSyncImplNoFlushInterval connector(config, nullptr, &mockHttpRequest, std::move(mockSelector));
+    {
+        auto lock = connector.scopeLock();
+        connector.collectStoredIds();
+        connector.bulkIndex("CVE-s1", "wazuh-states-vulnerabilities", R"({"v":"s1"})");
+        connector.bulkIndex("CVE-s2", "wazuh-states-vulnerabilities", R"({"v":"s2"})");
+        const auto e = captureException(
+            [&connector]() { connector.bulkIndex("CVE-s3", "wazuh-states-vulnerabilities", R"({"v":"s3"})"); });
+        EXPECT_EQ(std::string(e.what()), "Bulk operation had indexing failures");
+    }
+
+    EXPECT_EQ(asSet(connector.takeStoredIds()), (std::set<std::string> {"CVE-s1"}));
+}
+
+// Without collectStoredIds() a flush records nothing and fails exactly as it always did.
+TEST_F(IndexerConnectorSyncTest, StoredIdsAreNotRecordedWithoutCollectStoredIds)
+{
+    auto mockSelector = std::make_unique<NiceMock<MockServerSelector>>();
+    EXPECT_CALL(*mockSelector, getNext()).WillRepeatedly(Return("mockserver:9200"));
+    EXPECT_CALL(mockHttpRequest, post(_, _, _))
+        .WillOnce(Invoke(
+            [](auto requestParams, auto postParams, auto)
+            { respondBulkSuccess(postParams, bulkAnswerRejecting(extractBulkBody(requestParams), {"CVE-2"})); }));
+
+    IndexerConnectorSyncImplNoFlushInterval connector(config, nullptr, &mockHttpRequest, std::move(mockSelector));
+    {
+        auto lock = connector.scopeLock();
+        connector.bulkIndex("CVE-1", "wazuh-states-vulnerabilities", R"({"v":"1"})");
+        connector.bulkIndex("CVE-2", "wazuh-states-vulnerabilities", R"({"v":"2"})");
+    }
+
+    const auto e = captureException([&connector]() { connector.flush(); });
+    EXPECT_EQ(std::string(e.what()), "Bulk operation had indexing failures");
+    EXPECT_EQ(e.category(), IndexerConnectorException::Category::DocumentRejected);
+    EXPECT_TRUE(connector.takeStoredIds().empty());
+}
+
+// takeStoredIds() ends the recording: the next scan on the connector, or its flush thread, adds nothing to it.
+TEST_F(IndexerConnectorSyncTest, TakeStoredIdsStopsRecording)
+{
+    auto mockSelector = std::make_unique<NiceMock<MockServerSelector>>();
+    EXPECT_CALL(*mockSelector, getNext()).WillRepeatedly(Return("mockserver:9200"));
+    EXPECT_CALL(mockHttpRequest, post(_, _, _))
+        .Times(2)
+        .WillRepeatedly(
+            Invoke([](auto requestParams, auto postParams, auto)
+                   { respondBulkSuccess(postParams, bulkAnswerRejecting(extractBulkBody(requestParams), {})); }));
+
+    IndexerConnectorSyncImplNoFlushInterval connector(config, nullptr, &mockHttpRequest, std::move(mockSelector));
+    {
+        auto lock = connector.scopeLock();
+        connector.collectStoredIds();
+        connector.bulkIndex("CVE-1", "wazuh-states-vulnerabilities", R"({"v":"1"})");
+    }
+    connector.flush();
+    EXPECT_EQ(connector.takeStoredIds(), (std::vector<std::string> {"CVE-1"}));
+
+    {
+        auto lock = connector.scopeLock();
+        connector.bulkIndex("CVE-2", "wazuh-states-vulnerabilities", R"({"v":"2"})");
+    }
+    connector.flush();
+    EXPECT_TRUE(connector.takeStoredIds().empty());
+}

@@ -426,6 +426,27 @@ public:
     void registerNotify(std::function<void()> callback);
 
     /**
+     * @brief Start recording the id of every document a bulk confirms as stored.
+     *
+     * For a caller that must act on what a failed flush stored anyway: a response that rejects
+     * some items, the chunks of a 413 split before one of them fails, or a flush that staging
+     * triggered at `max_bulk_size`. Every bulk this connector sends counts, the background flush
+     * thread's included, until takeStoredIds(). An item counts as stored when a bulk that fails
+     * would not fail for it: a 200/201, an accepted version conflict, or a delete of a document
+     * that is already absent. Documents staged without an id are not recorded.
+     *
+     * Starts from an empty record. This method does not lock; call it under scopeLock().
+     */
+    void collectStoredIds();
+
+    /**
+     * @brief Stop recording and return the ids recorded since collectStoredIds().
+     *
+     * Takes the internal mutex. Returns an empty vector when nothing was being recorded.
+     */
+    std::vector<std::string> takeStoredIds();
+
+    /**
      * @brief Force a refresh on one or more indices so recently indexed documents
      * become immediately searchable.
      *
