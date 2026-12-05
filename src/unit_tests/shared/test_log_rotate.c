@@ -78,8 +78,6 @@ static void expect_free_slot(const char * path, const char * compressed) {
 
 static void expect_plain_log_rotation() {
     expect_free_slot(ROTATED("log"), ROTATED("log.gz"));
-    expect_string(__wrap_IsFile, file, PLAIN_LOG);
-    will_return(__wrap_IsFile, 0);
     expect_rename_ex(PLAIN_LOG, ROTATED("log"), 0);
     expect_string(__wrap_OS_CompressLog, logfile, ROTATED("log"));
 }
@@ -123,10 +121,21 @@ static void test_w_rotate_log_daily_rotates_json_with_content(void ** state) {
 
     expect_FileSize(JSON_LOG, 128);
     expect_free_slot(ROTATED("json"), ROTATED("json.gz"));
-    expect_string(__wrap_IsFile, file, JSON_LOG);
-    will_return(__wrap_IsFile, 0);
     expect_rename_ex(JSON_LOG, ROTATED("json"), 0);
     expect_string(__wrap_OS_CompressLog, logfile, ROTATED("json"));
+
+    expect_rotation_end();
+
+    w_rotate_log(1, 31, 1, 0, 12);
+}
+
+static void test_w_rotate_log_daily_reports_active_rename_failure(void ** state) {
+    expect_rotation_start();
+    expect_free_slot(ROTATED("log"), ROTATED("log.gz"));
+    expect_rename_ex(PLAIN_LOG, ROTATED("log"), -1);
+    expect_any(__wrap__merror, formatted_msg);
+
+    expect_FileSize(JSON_LOG, 0);
 
     expect_rotation_end();
 
@@ -138,6 +147,7 @@ int main(void) {
         cmocka_unit_test(test_w_rotate_log_daily_skips_empty_json),
         cmocka_unit_test(test_w_rotate_log_daily_skips_missing_json),
         cmocka_unit_test(test_w_rotate_log_daily_rotates_json_with_content),
+        cmocka_unit_test(test_w_rotate_log_daily_reports_active_rename_failure),
     };
 
     return cmocka_run_group_tests(tests, setup_group, NULL);

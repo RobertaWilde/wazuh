@@ -21,6 +21,7 @@
 
 #include "shared.h"
 #include "mconf_hook.h"
+#include "log_rotate.h"
 #include "../../external/cJSON/cJSON.h"
 
 #define TAG "test-tag"
@@ -47,6 +48,8 @@ static int group_teardown(void **state) {
     (void) state;
 
     w_mconf_hook_set(NULL);
+    w_log_sink_destroy(w_log_plain_sink());
+    w_log_sink_destroy(w_log_json_sink());
     unlink(LOGFILE);
     return rmdir("logs") != 0 || chdir("/") != 0 || rmdir(s_home) != 0;
 }

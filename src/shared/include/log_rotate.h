@@ -10,6 +10,8 @@
 #ifndef LOG_ROTATE_H
 #define LOG_ROTATE_H
 
+#include "log_sink.h"
+
 /**
  * @brief Compress a log file using gzip
  *
@@ -27,5 +29,8 @@ void OS_CompressLog(const char* logfile);
  * @param daily_rotations Maximum number of daily rotations
  */
 void w_rotate_log(int compress, int keep_log_days, int new_day, int rotate_json, int daily_rotations);
+
+w_log_sink_t * w_log_plain_sink(void);
+w_log_sink_t * w_log_json_sink(void);
 
 #endif /* LOG_ROTATE_H */

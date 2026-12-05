@@ -34,6 +34,25 @@ static void remove_old_logs(const char *base_dir, int keep_log_days);
 static void remove_old_logs_y(const char * base_dir, int year, time_t threshold);
 static void remove_old_logs_m(const char * base_dir, int year, int month, time_t threshold);
 
+static w_log_sink_t plain_log_sink;
+static w_log_sink_t json_log_sink;
+static pthread_once_t log_sink_once = PTHREAD_ONCE_INIT;
+
+static void initialize_log_sinks(void) {
+    (void)w_log_sink_init(&plain_log_sink, LOGFILE);
+    (void)w_log_sink_init(&json_log_sink, LOGJSONFILE);
+}
+
+w_log_sink_t * w_log_plain_sink(void) {
+    pthread_once(&log_sink_once, initialize_log_sinks);
+    return &plain_log_sink;
+}
+
+w_log_sink_t * w_log_json_sink(void) {
+    pthread_once(&log_sink_once, initialize_log_sinks);
+    return &json_log_sink;
+}
+
 /**
  * @brief Whether a rotated log slot is already taken, in either of the two forms it can have.
  *
@@ -81,7 +100,7 @@ static int rename_rotated_slot(const char *from, const char *to) {
     return 0;
 }
 
-void w_rotate_log(int compress, int keep_log_days, int new_day, int rotate_json, int daily_rotations) {
+static void rotate_log_impl(int compress, int keep_log_days, int new_day, int rotate_json, int daily_rotations) {
     char old_path[PATH_MAX];
     char old_path_json[PATH_MAX];
     char base_dir[PATH_MAX];
@@ -184,14 +203,14 @@ void w_rotate_log(int compress, int keep_log_days, int new_day, int rotate_json,
             }
         }
 
-        if (!IsFile(old_path)) {
-            if (rename_ex(old_path, new_path) == 0) {
-                if (compress) {
-                    OS_CompressLog(new_path);
-                }
-            } else {
-                merror("Couldn't rename '%s' to '%s': %s", old_path, new_path, strerror(errno));
+        int plain_rotation = w_log_sink_rotate(w_log_plain_sink(), new_path);
+
+        if (plain_rotation == W_LOG_SINK_ROTATED) {
+            if (compress) {
+                OS_CompressLog(new_path);
             }
+        } else if (plain_rotation == W_LOG_SINK_FAILED) {
+            merror("Couldn't rotate active log '%s' to '%s': %s", old_path, new_path, strerror(errno));
         }
 
     }
@@ -231,14 +250,14 @@ void w_rotate_log(int compress, int keep_log_days, int new_day, int rotate_json,
             }
         }
 
-        if (!IsFile(old_path_json)) {
-            if (rename_ex(old_path_json, new_path_json) == 0) {
-                if (compress) {
-                    OS_CompressLog(new_path_json);
-                }
-            } else {
-                merror("Couldn't rename '%s' to '%s': %s", old_path_json, new_path_json, strerror(errno));
+        int json_rotation = w_log_sink_rotate(w_log_json_sink(), new_path_json);
+
+        if (json_rotation == W_LOG_SINK_ROTATED) {
+            if (compress) {
+                OS_CompressLog(new_path_json);
             }
+        } else if (json_rotation == W_LOG_SINK_FAILED) {
+            merror("Couldn't rotate active JSON log '%s' to '%s': %s", old_path_json, new_path_json, strerror(errno));
         }
     }
 
@@ -246,6 +265,14 @@ void w_rotate_log(int compress, int keep_log_days, int new_day, int rotate_json,
 
     // Remove old compressed files
     remove_old_logs(base_dir, keep_log_days);
+}
+
+void w_rotate_log(int compress, int keep_log_days, int new_day, int rotate_json, int daily_rotations) {
+    static pthread_mutex_t rotation_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+    pthread_mutex_lock(&rotation_mutex);
+    rotate_log_impl(compress, keep_log_days, new_day, rotate_json, daily_rotations);
+    pthread_mutex_unlock(&rotation_mutex);
 }
 
 void remove_old_logs(const char *base_dir, int keep_log_days) {

@@ -499,6 +499,9 @@ if(NOT ${TARGET} STREQUAL "winagent")
 list(APPEND shared_tests_names "test_log_rotate")
 list(APPEND shared_tests_flags "${DEBUG_OP_WRAPPERS} -Wl,--wrap,time -Wl,--wrap,IsDir -Wl,--wrap,IsFile -Wl,--wrap,FileSize \
                                 -Wl,--wrap,rename_ex -Wl,--wrap,wfopen -Wl,--wrap,OS_CompressLog -Wl,--wrap,wopendir")
+
+list(APPEND shared_tests_names "test_log_sink")
+list(APPEND shared_tests_flags "${DEBUG_OP_WRAPPERS}")
 endif()
 
 # Compiling tests
