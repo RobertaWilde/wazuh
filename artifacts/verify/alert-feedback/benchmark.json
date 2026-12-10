@@ -1,0 +1,13 @@
+{
+  "table_size": 257,
+  "iterations_per_round": 100000,
+  "rounds": 7,
+  "gate_best_ns_per_decision": 4857.047,
+  "baseline_best_ns_per_decision": 18186.286,
+  "gate_median_ns": 5354.651,
+  "baseline_median_ns": 19782.464,
+  "ratio_gate_over_baseline": 0.2671,
+  "limit": 1.05,
+  "gate_passes_1_05": true,
+  "gate_throughput_ops_per_sec": 205886.0
+}

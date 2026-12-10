@@ -1,0 +1,17 @@
+{
+  "root": "/home/dev/feedback/uid76690",
+  "B": "/home/dev/feedback/uid76690",
+  "sha": "252a6c0ba705fb76e98cc3c866c9b91f8dec6b83",
+  "wslDistro": "Ubuntu-26.04",
+  "source": {
+    "owner": "wazuh",
+    "repo": "wazuh",
+    "sha": "252a6c0ba705fb76e98cc3c866c9b91f8dec6b83"
+  },
+  "fork": {
+    "owner": "RobertaWilde",
+    "repo": "wazuh",
+    "cloneUrl": "https://github.com/RobertaWilde/wazuh.git"
+  },
+  "at": "2026-12-10T04:04:06.210Z"
+}

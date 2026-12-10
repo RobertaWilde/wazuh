@@ -1,0 +1,7 @@
+feedback accepted: True sup_89476529b4ad726cd925f4d9
+{"alert_id": "1765300000.1001", "rule_id": "5710", "action": "suppress", "reason": "命中rule抑制 sup_89476529b4ad726cd925f4d9"}
+{"alert_id": "1765300001.1002", "rule_id": "5712", "action": "emit", "reason": "无命中的有效抑制"}
+{"alert_id": "1765300002.1003", "rule_id": "5710", "action": "suppress", "reason": "命中rule抑制 sup_89476529b4ad726cd925f4d9"}
+pipeline counts: {"evaluated": 3, "emitted": 1, "suppressed": 2}
+revoke: revoked
+after revoke action: emit

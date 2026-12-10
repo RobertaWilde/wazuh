@@ -1,0 +1,12 @@
+alertfeedback rejection code=invalid_request message=反馈请求必须是 JSON 对象/映射 analyst=None
+alertfeedback rejection code=invalid_kind message=未知抑制类型 kind='drop_everything' analyst=attacker
+alertfeedback rejection code=invalid_field message=字段 rule_id 含非法字符 analyst=attacker
+alertfeedback rejection code=invalid_field message=字段 analyst_id 必须是字符串 analyst=None
+alertfeedback rejection code=invalid_field message=字段 analyst_id 必须是字符串 analyst=None
+== 误报反馈闭环：四条路径告警量 ==
+[单条抑制] 抑制前 10 条全部上报；提交 A4 抑制后，11 条流中 上报 9 条、抑制 2 条（A4 与其重放共 2 条）
+[规则级抑制] 12 条告警中上报 8 条、抑制 4 条；分布 {'2002:suppress': 4, '2001:emit': 4, '2003:emit': 4}
+[时间窗抑制] 窗口内 5 条全部抑制（suppressed=5）；3601 秒后 3 条全部恢复上报（emitted=3）
+[撤销抑制] 撤销前抑制 4 条；首次撤销=revoked，重复撤销=not_found，未知撤销=not_found；撤销后上报 4 条
+[伪造请求] 5 个非法请求全部拒绝：['invalid_request', 'invalid_kind', 'invalid_field', 'invalid_field', 'invalid_field']；累计可观测拒绝 5 次，最近拒绝码 ['invalid_request', 'invalid_kind', 'invalid_field', 'invalid_field', 'invalid_field']
+[表占用] size=2/1000 by_kind={'single': 1, 'rule': 1}
